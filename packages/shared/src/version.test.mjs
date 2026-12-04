@@ -22,3 +22,18 @@ describe("release version comparison", () => {
     expect(isClientAheadOfInstance(null, "1.65.1")).toBe(false);
   });
 });
+
+test("uses ASCII ordering for case-sensitive prerelease names", () => {
+  expect(isVersionOutdated("1.0.0-B", "1.0.0-a")).toBe(true);
+});
+
+test("compares long numeric version parts exactly", () => {
+  expect(isVersionOutdated("1.0.0-9007199254740992", "1.0.0-9007199254740993")).toBe(true);
+  expect(isVersionOutdated("1.0.9007199254740992", "1.0.9007199254740993")).toBe(true);
+});
+
+test("malformed versions do not trigger an available-update notification", () => {
+  for (const invalid of ["01.0.0", "1.0.0-alpha..1", "1.0.0-01", "1.0.0+build."]) {
+    expect(isVersionOutdated(invalid, "2.0.0")).toBe(false);
+  }
+});
