@@ -4,13 +4,16 @@ import { mergeMarkdownFrontMatter } from "./front-matter";
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
 export const sanitizeExportPathSegment = (value: string, fallback: string) => {
-  const sanitized = value
+  const cleaned = value
     // oxlint-disable-next-line no-control-regex -- replaces control characters in export paths
     .replace(/[\u0000-\u001f<>:"/\\|?*]/g, "-")
     .replace(/\s+/g, " ")
-    .replace(/[. ]+$/g, "")
-    .trim()
-    .slice(0, 100);
+    .trim();
+  // Leave space in a 255-byte filename for duplicate and ".assets" suffixes.
+  const prefix = cleaned.slice(0, 100).replace(/[\uD800-\uDBFF]$/u, "");
+  const bytes = new Uint8Array(220);
+  const { written } = new TextEncoder().encodeInto(prefix, bytes);
+  const sanitized = new TextDecoder().decode(bytes.subarray(0, written)).replace(/[. ]+$/g, "");
   const safeValue = sanitized || fallback;
   return WINDOWS_RESERVED_NAME.test(safeValue) ? `_${safeValue}` : safeValue;
 };
@@ -37,7 +40,7 @@ export const buildNotebookExportPaths = (notebooks: Notebook[]) => {
   const segmentById = new Map<string, string>();
 
   for (const notebook of notebooks) {
-    const parentKey = notebook.parentId ?? "__root__";
+    const parentKey = notebook.parentId && notebookById.has(notebook.parentId) ? notebook.parentId : "__root__";
     const usedNames = siblingNames.get(parentKey) ?? new Set<string>();
     siblingNames.set(parentKey, usedNames);
     segmentById.set(
@@ -98,17 +101,15 @@ export const getExportResourceExtension = (resource: Resource) => {
   return mimeExtension ? sanitizeExportPathSegment(mimeExtension, "bin").toLowerCase() : "bin";
 };
 
-export const encodeRelativePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+export const encodeRelativePath = (path: string) => path.split("/").map((segment) =>
+  encodeURIComponent(segment).replace(/\(/g, "%28").replace(/\)/g, "%29")
+).join("/");
 
 export const replaceExportResourceUrl = (markdown: string, resourceUrl: string, relativePath: string, origin?: string) => {
   const encodedPath = encodeRelativePath(relativePath);
   const base = origin ?? (typeof window === "undefined" ? undefined : window.location.origin);
   const absoluteUrl = base ? new URL(resourceUrl, base).toString() : null;
-  let result = markdown.split(resourceUrl).join(encodedPath);
-
-  if (absoluteUrl) {
-    result = result.split(absoluteUrl).join(encodedPath);
-  }
-
-  return result;
+  // A root-relative URL also occurs inside its absolute spelling.
+  const normalized = absoluteUrl ? markdown.split(absoluteUrl).join(encodedPath) : markdown;
+  return normalized.split(resourceUrl).join(encodedPath);
 };

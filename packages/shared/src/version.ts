@@ -1,10 +1,14 @@
 const parseVersion = (value: string) => {
-  const match = value.match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/i);
-  return match ? {
-    core: match.slice(1, 4).map(Number),
-    prerelease: match[4]?.split(".") ?? null,
-  } : null;
+  const match = value.match(/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/i);
+  if (!match) return null;
+  const prerelease = match[4]?.split(".") ?? null;
+  if (prerelease?.some((part) => /^0\d+$/.test(part))) return null;
+  return { core: match.slice(1, 4), prerelease };
 };
+
+// Valid numeric identifiers have no leading zeros. Keep all digits significant.
+const numericLessThan = (left: string, right: string) =>
+  left.length === right.length ? left < right : left.length < right.length;
 
 export const isVersionOutdated = (currentVersion: string, latestVersion: string) => {
   const current = parseVersion(currentVersion);
@@ -12,7 +16,9 @@ export const isVersionOutdated = (currentVersion: string, latestVersion: string)
   if (!current || !latest) return false;
 
   for (let index = 0; index < 3; index += 1) {
-    if (current.core[index] !== latest.core[index]) return current.core[index] < latest.core[index];
+    const currentPart = current.core[index]!;
+    const latestPart = latest.core[index]!;
+    if (currentPart !== latestPart) return numericLessThan(currentPart, latestPart);
   }
   if (!current.prerelease) return false;
   if (!latest.prerelease) return true;
@@ -23,12 +29,11 @@ export const isVersionOutdated = (currentVersion: string, latestVersion: string)
     if (currentPart === undefined) return true;
     if (latestPart === undefined) return false;
     if (currentPart === latestPart) continue;
-    const currentNumber = /^\d+$/.test(currentPart) ? Number(currentPart) : null;
-    const latestNumber = /^\d+$/.test(latestPart) ? Number(latestPart) : null;
-    if (currentNumber !== null && latestNumber !== null) return currentNumber < latestNumber;
-    if (currentNumber !== null) return true;
-    if (latestNumber !== null) return false;
-    return currentPart.localeCompare(latestPart) < 0;
+    const currentNumeric = /^\d+$/.test(currentPart);
+    const latestNumeric = /^\d+$/.test(latestPart);
+    if (currentNumeric && latestNumeric) return numericLessThan(currentPart, latestPart);
+    if (currentNumeric !== latestNumeric) return currentNumeric;
+    return currentPart < latestPart;
   }
   return false;
 };
